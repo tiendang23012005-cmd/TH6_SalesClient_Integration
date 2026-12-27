@@ -1,0 +1,217 @@
+@page "/"
+@inject ApiClient Api
+
+<header>
+    <h1>🛒 Quầy bán hàng</h1>
+    @if (user == null)
+    {
+        <div class="row">
+            <input @bind="loginName" placeholder="Tên đăng nhập" />
+            <input @bind="password" type="password" placeholder="Mật khẩu" />
+            <button disabled="@busy" @onclick="() => Run(Login)">Đăng nhập</button>
+        </div>
+    }
+    else
+    {
+        <span>Xin chào, <b>@user</b></span>
+    }
+</header>
+
+@if (message != "")
+{
+    <div class="toast @(error ? "err" : "")">@message</div>
+}
+
+<main>
+@if (user == null)
+{
+    <div class="panel empty">Đăng nhập để bắt đầu bán hàng.</div>
+}
+else
+{
+    <nav>
+        @for (var i = 0; i < Tabs.Length; i++)
+        {
+            var n = i;
+            <button class="@(tab == n ? "on" : "")" @onclick="() => tab = n">@Tabs[n]</button>
+        }
+    </nav>
+
+    @if (tab == 0)
+    {
+        <div class="shop">
+            <div class="grid">
+                @foreach (var p in products)
+                {
+                    <article>
+                        <h3>@p.name</h3>
+                        <small>Mã @p.id · @p.description</small>
+                        <strong>@Money(p.price)</strong>
+                        <span class="badge @(p.quantity > 0 ? "" : "out")">@(p.quantity > 0 ? $"Còn {p.quantity}" : "Hết hàng")</span>
+                        <div class="row">
+                            <input type="number" min="1" max="@p.quantity" @bind="qty[p.id]" />
+                            <button disabled="@(p.quantity < 1)" @onclick="() => Run(() => Add(p))">Thêm vào giỏ</button>
+                        </div>
+                    </article>
+                }
+            </div>
+            <aside class="panel">
+                <h2>Giỏ hàng</h2>
+                @foreach (var (id, n) in cart)
+                {
+                    var p = products.First(x => x.id == id);
+                    <div class="row between">
+                        <span>@p.name × @n</span>
+                        <span>@Money(p.price * n) <button class="ghost" @onclick="() => cart.Remove(id)">✕</button></span>
+                    </div>
+                }
+                <div class="total">Tổng: @Money(cart.Sum(c => c.Value * products.First(p => p.id == c.Key).price))</div>
+                <input @bind="customer" placeholder="Tên khách hàng" />
+                <input @bind="email" type="email" placeholder="Email khách hàng" />
+                <button disabled="@(busy || cart.Count == 0)" @onclick="() => Run(Checkout)">Đặt hàng</button>
+            </aside>
+        </div>
+    }
+    else if (tab == 1)
+    {
+        <div class="panel">
+            <table>
+                <tr><th>Đơn</th><th>Khách hàng</th><th>Sản phẩm</th><th>Tổng tiền</th><th>Trạng thái</th><th></th></tr>
+                @foreach (var o in orders)
+                {
+                    <tr>
+                        <td>#@o.Id</td>
+                        <td>@o.CustomerName<br /><small>@o.CustomerEmail</small></td>
+                        <td>@foreach (var i in o.Items) { <div>@i.ProductName × @i.Quantity</div> }</td>
+                        <td>@Money(o.TotalAmount)</td>
+                        <td><span class="badge @o.Status">@StatusName(o.Status)</span></td>
+                        <td>
+                            @if (o.Status == "pending")
+                            {
+                                <button disabled="@busy" @onclick='() => Run(() => Finish(o, "completed"))'>Đã thanh toán và giao</button>
+                                <button class="ghost" disabled="@busy" @onclick='() => Run(() => Finish(o, "cancelled"))'>Hủy đơn</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="panel">
+            <div class="row">
+                <button disabled="@busy" @onclick="() => Run(MakeReports)">Tạo / cập nhật báo cáo</button>
+                <input type="number" @bind="findId" placeholder="Mã (trống = tất cả)" />
+                <button class="ghost" @onclick="() => Run(FindOrder)">Xem theo đơn</button>
+                <button class="ghost" @onclick="() => Run(FindProduct)">Xem theo sản phẩm</button>
+            </div>
+            <div class="stats">
+                <div>Doanh thu<b>@Money(orderReports.Sum(r => r.TotalRevenue))</b></div>
+                <div>Giá vốn<b>@Money(orderReports.Sum(r => r.TotalCost))</b></div>
+                <div>Lợi nhuận<b>@Money(orderReports.Sum(r => r.TotalProfit))</b></div>
+            </div>
+            <h2>Theo đơn hàng</h2>
+            <table>
+                <tr><th>Đơn</th><th>Doanh thu</th><th>Giá vốn</th><th>Lợi nhuận</th></tr>
+                @foreach (var r in orderReports)
+                {
+                    <tr><td>#@r.OrderId</td><td>@Money(r.TotalRevenue)</td><td>@Money(r.TotalCost)</td><td>@Money(r.TotalProfit)</td></tr>
+                }
+            </table>
+            <h2>Theo sản phẩm</h2>
+            <table>
+                <tr><th>Mã SP</th><th>Đã bán</th><th>Doanh thu</th><th>Giá vốn</th><th>Lợi nhuận</th><th>Tồn kho</th></tr>
+                @foreach (var r in productReports)
+                {
+                    <tr><td>@r.ProductId</td><td>@r.TotalSold</td><td>@Money(r.Revenue)</td><td>@Money(r.Cost)</td><td>@Money(r.Profit)</td><td>@r.StockQuantity</td></tr>
+                }
+            </table>
+        </div>
+    }
+}
+    <details class="panel log">
+        <summary>Nhật ký gọi API (@Api.Log.Count)</summary>
+        @foreach (var line in Api.Log) { <code>@line</code> }
+    </details>
+</main>
+
+@code {
+    static readonly string[] Tabs = ["Bán hàng", "Đơn hàng", "Báo cáo"];
+    string loginName = "", password = "", customer = "", email = "", message = "";
+    string? user;
+    bool busy, error;
+    int tab;
+    int? findId;
+    List<Product> products = [];
+    List<Order> orders = [];
+    List<OrderReport> orderReports = [];
+    List<ProductReport> productReports = [];
+    Dictionary<int, int> qty = [], cart = [];
+
+    static string Money(decimal v) => v.ToString("N0", new System.Globalization.CultureInfo("vi-VN")) + " ₫";
+    static string StatusName(string s) => s switch { "pending" => "Chờ xử lý", "completed" => "Hoàn thành", "cancelled" => "Đã hủy", _ => s };
+
+    async Task Run(Func<Task> action)
+    {
+        busy = true; message = ""; error = false;
+        try { await action(); }
+        catch (Exception ex) { message = ex.Message; error = true; }
+        busy = false;
+    }
+
+    async Task Reload()
+    {
+        products = await Api.GetProducts();
+        foreach (var p in products) qty[p.id] = 1;
+        orders = (await Api.GetOrders()).OrderByDescending(o => o.Id).ToList();
+    }
+
+    async Task Login()
+    {
+        var name = await Api.Login(loginName, password);
+        await Reload();
+        user = name;
+    }
+
+    Task Add(Product p)
+    {
+        var total = cart.GetValueOrDefault(p.id) + qty[p.id];
+        if (qty[p.id] < 1 || total > p.quantity) throw new Exception($"Số lượng phải từ 1 đến {p.quantity} (tính cả trong giỏ).");
+        cart[p.id] = total;
+        return Task.CompletedTask;
+    }
+
+    async Task Checkout()
+    {
+        if (string.IsNullOrWhiteSpace(customer) || !System.Net.Mail.MailAddress.TryCreate(email, out _))
+            throw new Exception("Nhập tên và email hợp lệ.");
+        var lines = cart.Select(c => new Line(c.Key, c.Value)).ToList();
+        var order = await Api.CreateOrder(customer, email, lines[0]);                 // 1. tạo đơn
+        try { foreach (var l in lines.Skip(1)) await Api.AddItem(order.Id, l); }      // 2. thêm sản phẩm
+        catch { await Api.SetStatus(order.Id, "cancelled"); throw; }
+        foreach (var l in lines) await Api.ChangeStock(l.ProductId, -l.Quantity);     // 3. trừ tồn kho
+        cart.Clear();
+        await Reload();
+        message = $"Đã tạo đơn hàng #{order.Id}.";
+    }
+
+    async Task Finish(Order o, string status)
+    {
+        await Api.SetStatus(o.Id, status);
+        if (status == "cancelled")
+            foreach (var i in o.Items) await Api.ChangeStock(i.ProductId, i.Quantity); // hoàn kho
+        await Reload();
+        message = $"Đơn #{o.Id}: {StatusName(status)}.";
+    }
+
+    async Task MakeReports()
+    {
+        await Api.GenerateReports();
+        orderReports = await Api.OrderReports();
+        productReports = await Api.ProductReports();
+        message = "Đã cập nhật báo cáo.";
+    }
+    async Task FindOrder() => orderReports = findId is int id ? [await Api.OrderReport(id)] : await Api.OrderReports();
+    async Task FindProduct() => productReports = findId is int id ? [await Api.ProductReport(id)] : await Api.ProductReports();
+}
